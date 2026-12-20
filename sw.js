@@ -1,0 +1,5 @@
+'use strict';
+const PREFIX='kru-apidet-draftcraft:'+self.registration.scope+':',CACHE=PREFIX+'2.0.0',ASSETS=['./index.html','./manifest.webmanifest','./icon-192.png','./icon-512.png'];
+self.addEventListener('install',event=>event.waitUntil((async()=>{const cache=await caches.open(CACHE);await cache.addAll(ASSETS);await self.skipWaiting()})()));
+self.addEventListener('activate',event=>event.waitUntil((async()=>{for(const key of await caches.keys())if(key.startsWith(PREFIX)&&key!==CACHE)await caches.delete(key);await self.clients.claim()})()));
+self.addEventListener('fetch',event=>{const req=event.request;if(req.method!=='GET'||new URL(req.url).origin!==self.location.origin)return;if(req.mode==='navigate'){event.respondWith((async()=>{try{return await fetch(req)}catch{return (await caches.match(new URL('./index.html',self.location.href)))||Response.error()}})());return}let asset=ASSETS.some(path=>new URL(path,self.location.href).href===req.url);if(asset)event.respondWith((async()=>await caches.match(req)||await fetch(req))())});
