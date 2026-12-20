@@ -1,6 +1,6 @@
 'use strict';
 // Update only this application's cache; preserve the PWA scope and origin storage.
-const RELEASE='2.9.0', SCOPE=self.registration.scope;
+const RELEASE='3.0.0', SCOPE=self.registration.scope;
 const PREFIX='kru-apidet-draftcraft:'+SCOPE+':', CACHE=PREFIX+RELEASE;
 const ASSETS=['index.html','manifest.webmanifest','icon-192.png','icon-512.png'];
 const canonical=name=>new URL(name,SCOPE).href;
