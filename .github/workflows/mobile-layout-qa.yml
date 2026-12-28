@@ -1,0 +1,94 @@
+name: Mobile layout QA (staging only)
+on:
+  push:
+    branches: ['kl/mobile-layout-20261228']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  layout:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit]
+    env:
+      TEST_BROWSER: ${{ matrix.browser }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save --no-package-lock playwright@1.51.1
+      - run: npx playwright install --with-deps "$TEST_BROWSER"
+      - name: Test locally served pages with synthetic sessions only
+        run: |
+          python3 -m http.server 8765 --bind 127.0.0.1 >/tmp/mobile-http.log 2>&1 &
+          trap 'kill $!' EXIT
+          sleep 1
+          node <<'NODE'
+          const {chromium,webkit}=require('playwright');
+          const engines={chromium,webkit},base='http://127.0.0.1:8765/';
+          const repo=process.env.GITHUB_REPOSITORY.split('/').pop(), engine=process.env.TEST_BROWSER;
+          const sizes=[[280,653],[320,568],[360,640],[375,667],[390,844],[412,915],[430,932],[768,1024],[844,390],[1024,768]];
+          let failures=[],checks=0;
+          async function inspect(page,label){
+            const result=await page.evaluate(()=>{
+              const w=document.documentElement.clientWidth;
+              const bad=[];
+              if(document.documentElement.scrollWidth>w+2)bad.push('document width='+document.documentElement.scrollWidth+' > '+w);
+              for(const e of document.querySelectorAll('button,a,h1,h2,h3,label,summary,input,select,[role="status"]')){
+                if(!e.getClientRects().length||e.closest('[hidden]')||e.closest('dialog:not([open])')||e.closest('.stage,.surface'))continue;
+                const s=getComputedStyle(e),r=e.getBoundingClientRect();
+                if(s.visibility==='hidden'||r.width<2||r.height<2||r.bottom<0)continue;
+                const key=e.id||e.getAttribute('aria-label')||e.tagName;
+                if(r.left<-2||r.right>w+2)bad.push(key+' outside '+Math.round(r.left)+'..'+Math.round(r.right)+' w='+w);
+                if(e.matches('button,h1,h2,h3,label,summary')&&e.clientWidth>0&&e.scrollWidth>e.clientWidth+3)bad.push(key+' text width '+e.scrollWidth+' > '+e.clientWidth);
+              }
+              return {w,bad:[...new Set(bad)]};
+            });
+            checks++;
+            if(result.bad.length){failures.push({label,problems:result.bad});console.log('FAIL',label,JSON.stringify(result.bad));}
+            else console.log('PASS',label);
+          }
+          async function safeClick(page,selector){const l=page.locator(selector).first();if(await l.isVisible()){await l.click({timeout:5000});await page.waitForTimeout(60);return true;}return false;}
+          async function run(){
+           const b=await engines[engine].launch({headless:true});
+           try{
+           for(const [width,height] of sizes){
+            const ctx=await b.newContext({viewport:{width,height},screen:{width,height},isMobile:true,hasTouch:true,deviceScaleFactor:1,serviceWorkers:'block'});
+            await ctx.route('**/*',r=>r.request().url().startsWith(base)?r.continue():r.abort());
+            const p=await ctx.newPage();
+            const label=engine+' '+width+'x'+height+' ';
+            try{
+             if(repo==='work-center'){
+              for(const path of ['index.html','offline.html','work-v3/index.html','school-v3/index.html','mis-home/index.html','school-install-v4.html','work-install-v4.html']){
+                await p.goto(base+path,{waitUntil:'domcontentloaded'});await p.waitForTimeout(80);await inspect(p,label+path);
+                if(await safeClick(p,'details summary'))await inspect(p,label+path+' details');
+              }
+             }else if(repo==='draftcraft-3d-student'){
+              await p.goto(base+'index.html',{waitUntil:'domcontentloaded'});await p.waitForTimeout(150);
+              await inspect(p,label+'first launch');
+              await safeClick(p,'#intro-skip');await inspect(p,label+'explore');
+              if(await safeClick(p,'#open-gallery')){await inspect(p,label+'gallery');await safeClick(p,'#close-gallery');}
+              for(const tab of ['photo','build','quiz','guide']){
+               if(!await safeClick(p,'nav [data-tab="'+tab+'"]'))throw Error('missing tab '+tab);
+               await inspect(p,label+tab);
+               if(tab==='build'&&await safeClick(p,'#expand-build-grid')){await inspect(p,label+'build dialog');await safeClick(p,'#close-build-grid');}
+              }
+             }else if(repo==='drawing-library-m3-m5'){
+              await p.goto(base+'index.html',{waitUntil:'domcontentloaded'});await p.waitForTimeout(150);await inspect(p,label+'library');
+              await safeClick(p,'[data-grade="M5"]');await inspect(p,label+'M5');
+              if(await safeClick(p,'#list .item')){await p.waitForTimeout(300);await inspect(p,label+'viewer');}
+              if(await safeClick(p,'#expand')){await inspect(p,label+'expanded');await safeClick(p,'#expand');}
+             }
+            }catch(e){failures.push({label,error:String(e)});console.log('FAIL',label,String(e));}
+            finally{await ctx.close();}
+           }
+           }finally{await b.close();}
+           console.log('TOTAL',JSON.stringify({engine,checks,failures:failures.length}));
+           if(failures.length){console.log(JSON.stringify(failures));process.exitCode=1;}
+          }
+          run().catch(e=>{console.error(e);process.exitCode=1;});
+          NODE
