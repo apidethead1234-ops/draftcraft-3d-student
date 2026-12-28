@@ -41,9 +41,9 @@ jobs:
             const result=await page.evaluate(()=>{
               const w=document.documentElement.clientWidth;
               const bad=[];
-              const greeting=document.querySelector('.ka-festival-greeting');
-              if(greeting&&window.__qaMode==='festival'&&document.documentElement.dataset.kaFestival!=='newyear')bad.push('New Year greeting missing');
-              if(greeting&&window.__qaMode==='normal'&&document.documentElement.dataset.kaFestival)bad.push('Unexpected festival');
+              const greeting=document.querySelector('.ka-festival-decoration');
+              if(greeting&&window.__qaMode==='festival'&&(document.documentElement.dataset.kaFestival!=='newyear'||greeting.hidden||greeting.textContent.trim()||getComputedStyle(greeting).backgroundImage==='none'))bad.push('New Year artwork missing or contains text');
+              if(greeting&&window.__qaMode==='normal'&&(document.documentElement.dataset.kaFestival||!greeting.hidden||getComputedStyle(greeting).display!=='none'))bad.push('Unexpected festival');
               if(document.documentElement.scrollWidth>w+2)bad.push('document width='+document.documentElement.scrollWidth+' > '+w);
               for(const e of document.querySelectorAll('button,a,h1,h2,h3,label,summary,input,select,[role="status"],.ka-festival-greeting')){
                 if(!e.getClientRects().length||e.closest('[hidden]')||e.closest('dialog:not([open])')||e.closest('.stage,.surface'))continue;
@@ -97,7 +97,7 @@ jobs:
            }
            if(process.env.TEST_MODE==='normal'){
             const fs=require('fs');fs.mkdirSync('qa-screens',{recursive:true});
-            const themes=[['2027-01-01','newyear'],['2027-01-09','children'],['2027-01-16','teacher'],['2027-02-06','chinese'],['2027-02-14','valentine'],['2027-04-13','songkran'],['2027-06-05','environment'],['2027-08-12','mother'],['2027-10-31','halloween'],['2027-11-13','loy'],['2027-12-05','father'],['2027-12-25','christmas']];
+            const themes=[['2027-01-01','newyear'],['2027-01-09','children'],['2027-01-16','teacher'],['2027-02-06','chinese'],['2027-02-14','valentine'],['2027-04-13','songkran'],['2027-06-05','environment'],['2027-08-12','mother'],['2027-10-31','halloween'],['2027-11-13','loy'],['2027-12-05','father'],['2027-12-25','christmas'],['2028-01-01','newyear']];
             for(const [date,id] of themes)for(const [width,height] of [[280,653],[1024,768]]){
              const ctx=await b.newContext({viewport:{width,height},screen:{width,height},isMobile:true,hasTouch:true,deviceScaleFactor:1,serviceWorkers:'block'});
              await ctx.route('**/*',r=>r.request().url().startsWith(base)?r.continue():r.abort());
@@ -108,18 +108,18 @@ jobs:
               await p.goto(base+'index.html',{waitUntil:'domcontentloaded'});await p.waitForTimeout(150);await safeClick(p,'#intro-skip');
               await inspect(p,label+' layout');
               const state=await p.evaluate(()=>{
-               const root=document.documentElement,badge=document.querySelector('.ka-festival-greeting'),nav=document.querySelector('nav button[aria-pressed=true]'),card=document.querySelector('main .card');
+               const root=document.documentElement,badge=document.querySelector('.ka-festival-decoration'),nav=document.querySelector('nav button[aria-pressed=true]'),card=document.querySelector('main .card');
                const rgb=x=>{const a=x.match(/\d+/g);return a.slice(0,3).map(Number)};
                const hex=x=>x.match(/#([a-f0-9]{6})/i)[1].match(/../g).map(x=>parseInt(x,16));
                const L=a=>a.map(x=>x/255).map(x=>x<=.04045?x/12.92:((x+.055)/1.055)**2.4).reduce((s,x,i)=>s+x*[.2126,.7152,.0722][i],0);
                const contrast=(x,y)=>(Math.max(L(x),L(y))+.05)/(Math.min(L(x),L(y))+.05);
                const rs=getComputedStyle(root),s=getComputedStyle(badge),n=getComputedStyle(nav),c=getComputedStyle(card),bg=getComputedStyle(document.body),expectedBg=hex(rs.getPropertyValue('--ka-festival-bg')),expectedInk=hex(rs.getPropertyValue('--ka-festival-ink')),accent=hex(rs.getPropertyValue('--ka-festival-accent'));
                const same=(a,b)=>a.toString()===b.toString();
-               return {id:root.dataset.kaFestival,greeting:!badge.hidden,ratio:contrast(rgb(s.color),rgb(s.backgroundColor)),navRatio:contrast(rgb(n.color),rgb(n.backgroundColor)),palette:same(rgb(s.color),expectedInk)&&same(rgb(s.backgroundColor),expectedBg)&&same(rgb(bg.backgroundColor),expectedBg)&&same(rgb(n.backgroundColor),expectedBg)&&same(rgb(c.borderTopColor),accent)};
+               return {id:root.dataset.kaFestival,greeting:!badge.hidden,art:s.backgroundImage,artVisible:!badge.hidden&&s.display!=='none'&&badge.clientWidth>0&&badge.clientHeight>0,empty:badge.textContent.trim()===''&&!document.querySelector('.ka-festival-greeting'),navRatio:contrast(rgb(n.color),rgb(n.backgroundColor)),palette:same(rgb(bg.backgroundColor),expectedBg)&&same(rgb(n.backgroundColor),expectedBg)&&same(rgb(c.borderTopColor),accent)};
               });
               checks++;
-              if(state.id!==id||!state.greeting||state.ratio<4.5||state.navRatio<4.5||!state.palette){failures.push({label,state});console.log('FAIL THEME',label,JSON.stringify(state));}
-              else{console.log('PASS THEME',label,JSON.stringify(state));await p.screenshot({path:'qa-screens/'+engine+'-'+id+'-'+width+'.png'});}
+              if(state.id!==id||!state.greeting||!state.artVisible||!state.empty||!state.art.startsWith('url("data:image/svg+xml,')||state.navRatio<4.5||!state.palette){failures.push({label,state});console.log('FAIL THEME',label,JSON.stringify(state));}
+              else{console.log('PASS THEME',label,JSON.stringify(state));await p.screenshot({path:'qa-screens/'+engine+'-'+date+'-'+id+'-'+width+'.png'});}
              }catch(e){failures.push({label,error:String(e)});console.log('FAIL',label,String(e));}
              finally{await ctx.close();}
             }
